@@ -89,6 +89,19 @@ alter table public.applications add column if not exists course_name   text;
 
 create index if not exists applications_student_idx on public.applications (student_id);
 
+-- To'liq profil faqat egasiga tegishli; ommaviy lookup uchun view ishlatiladi.
+drop policy if exists "profiles_select_all" on public.profiles;
+drop policy if exists "profiles_select_own" on public.profiles;
+create policy "profiles_select_own"
+  on public.profiles for select
+  using (auth.uid() = id);
+
+create or replace view public.public_profiles as
+select id, full_name, center_name, avatar_url
+from public.profiles;
+
+grant select on public.public_profiles to anon, authenticated;
+
 -- O'quvchi o'z arizasini ko'radi
 drop policy if exists "applications_select_student" on public.applications;
 create policy "applications_select_student"
