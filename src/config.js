@@ -22,6 +22,16 @@ export function goToBiznes(path = "/") {
   go(BIZNES_URL, path);
 }
 
+export async function bridgeSession(target, session) {
+  if (!session?.access_token || !session?.refresh_token) return false;
+  const hash = new URLSearchParams({
+    access_token: session.access_token,
+    refresh_token: session.refresh_token,
+  });
+  window.location.href = `${target.replace(/\/$/, "")}/auth-bridge#${hash}`;
+  return true;
+}
+
 export function readPendingRole() {
   try {
     return localStorage.getItem(PENDING_ROLE_KEY);
