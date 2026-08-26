@@ -77,21 +77,19 @@ export const STATUS_META = {
 };
 
 const CENTER_FIELDS =
-  "id, name, description, district, address, phone, website, category, price_from, rating, is_verified, created_at, subscriptions!inner(status, trial_ends_at, paid_until)";
+  "id, name, description, district, address, phone, website, category, price_from, rating, is_verified, created_at, subscription_status, trial_ends_at, paid_until";
 
-function subscriptionIsAvailable(subscription) {
-  const item = Array.isArray(subscription) ? subscription[0] : subscription;
-  if (!item) return false;
-  if (item.status === "active") {
-    return item.paid_until && new Date(item.paid_until) > new Date();
+function subscriptionIsAvailable(center) {
+  if (!center) return false;
+  if (center.subscription_status === "active") {
+    return center.paid_until && new Date(center.paid_until) > new Date();
   }
   return (
-    item.status === "trial" &&
-    item.trial_ends_at &&
-    new Date(item.trial_ends_at) > new Date()
+    center.subscription_status === "trial" &&
+    center.trial_ends_at &&
+    new Date(center.trial_ends_at) > new Date()
   );
 }
-
 export const useCatalogStore = defineStore("catalog", () => {
   const centers = ref([]);
   const centersLoaded = ref(false);
@@ -154,14 +152,11 @@ export const useCatalogStore = defineStore("catalog", () => {
       const { data, error } = await supabase
         .from("centers")
         .select(CENTER_FIELDS)
-        .or(`status.eq.active,trial_ends_at.gt.${new Date().toISOString()}`, {
-          foreignTable: "subscriptions",
-        })
         .order("rating", { ascending: false })
         .order("created_at", { ascending: false });
       if (error) throw error;
       centers.value = (data ?? []).filter((center) =>
-        subscriptionIsAvailable(center.subscriptions?.[0]),
+        subscriptionIsAvailable(center),
       );
       centersLoaded.value = true;
       return centers.value;
@@ -185,16 +180,12 @@ export const useCatalogStore = defineStore("catalog", () => {
       .from("centers")
       .select(CENTER_FIELDS)
       .eq("id", id)
-      .or(`status.eq.active,trial_ends_at.gt.${new Date().toISOString()}`, {
-        foreignTable: "subscriptions",
-      })
       .maybeSingle();
     if (error) {
       lastError.value = error.message;
       return null;
     }
-    const available =
-      data && subscriptionIsAvailable(data.subscriptions?.[0]) ? data : null;
+    const available = data && subscriptionIsAvailable(data) ? data : null;
     if (available && !centerById(available.id))
       centers.value = [...centers.value, available];
     return available;
