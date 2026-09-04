@@ -2,6 +2,11 @@ import { ref, computed } from "vue";
 import { defineStore } from "pinia";
 import { supabase } from "../supabase";
 import { useAuthStore } from "./auth";
+import {
+  usePlanStore,
+  FREE_APPLICATION_LIMIT,
+  FREE_SAVED_LIMIT,
+} from "./plan";
 
 // Yo'nalishlar — `centers.category` ustunidagi qiymatlar bilan bir xil
 export const CATEGORIES = [
@@ -254,6 +259,19 @@ export const useCatalogStore = defineStore("catalog", () => {
     const auth = useAuthStore();
     if (!auth.user) throw new Error("Avval tizimga kiring.");
 
+    // Bepul tarifda faol arizalar limiti (3 ta), Pro da cheksiz
+    const plan = usePlanStore();
+    await plan.ensure();
+    const activeCount = applications.value.filter((a) =>
+      ["new", "seen", "contacted"].includes(a.status),
+    ).length;
+    if (!plan.isPro && activeCount >= FREE_APPLICATION_LIMIT) {
+      throw new Error(
+        "Bepul tarifda bir vaqtda 3 tadan ko'p faol ariza bo'lishi mumkin emas. " +
+          "Pro rejaga o'ting (30 000 so'm/oy) — Profil sahifasidagi 'O'quvchi rejasi'.",
+      );
+    }
+
     const row = {
       center_id: payload.centerId,
       course_id: payload.courseId || null,
@@ -264,6 +282,7 @@ export const useCatalogStore = defineStore("catalog", () => {
       student_email: payload.email || auth.user.email || null,
       message: payload.message || null,
       status: "new",
+      student_is_pro: plan.isPro,
     };
 
     const { data, error } = await supabase
@@ -316,6 +335,17 @@ export const useCatalogStore = defineStore("catalog", () => {
     if (!auth.user) throw new Error("guest");
 
     const already = isFavorite(centerId);
+    if (!already) {
+      // Bepul tarifda saqlanganlar limiti (10 ta), Pro da cheksiz
+      const plan = usePlanStore();
+      await plan.ensure();
+      if (!plan.isPro && favoriteIds.value.length >= FREE_SAVED_LIMIT) {
+        throw new Error(
+          `Saqlanganlar chegarasi — ${FREE_SAVED_LIMIT} ta. Pro rejada cheksiz ` +
+            "(30 000 so'm/oy) — Profil sahifasidagi 'O'quvchi rejasi'.",
+        );
+      }
+    }
     // Avval ekranda o'zgartiramiz — bosish darhol sezilsin
     favoriteIds.value = already
       ? favoriteIds.value.filter((id) => id !== centerId)

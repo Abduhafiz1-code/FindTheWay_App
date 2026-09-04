@@ -31,6 +31,26 @@ const routes = [
     },
   },
   {
+    path: "/so-rovlar",
+    name: "needs",
+    component: () => import("../views/NeedsView.vue"),
+    meta: {
+      layout: "main",
+      requiresAuth: true,
+      title: "So'rovlar · FindTheWay",
+    },
+  },
+  {
+    path: "/yordam",
+    name: "support",
+    component: () => import("../views/SupportView.vue"),
+    meta: {
+      layout: "main",
+      requiresAuth: true,
+      title: "Yordam · FindTheWay",
+    },
+  },
+  {
     path: "/saqlanganlar",
     name: "saved",
     component: () => import("../views/SavedView.vue"),

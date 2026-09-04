@@ -21,6 +21,7 @@ const NAV = [
   { name: 'home', to: '/', labelKey: 'nav.home', icon: 'home' },
   { name: 'explore', to: '/markazlar', labelKey: 'nav.explore', icon: 'search' },
   { name: 'applications', to: '/arizalarim', labelKey: 'nav.applications', icon: 'inbox' },
+  { name: 'needs', to: '/so-rovlar', labelKey: 'nav.market', icon: 'message' },
   { name: 'saved', to: '/saqlanganlar', labelKey: 'nav.saved', icon: 'heart' },
 ]
 
@@ -120,6 +121,12 @@ async function handleLogout() {
                 class="flex items-center gap-2.5 rounded-xl px-3 py-2.5 text-sm font-medium transition-colors hover:bg-base-200">
                 <AppIcon name="inbox" :size="16" class="opacity-60" />
                 {{ ui.t('nav.applications') }}
+              </RouterLink>
+              <RouterLink
+                to="/yordam"
+                class="flex items-center gap-2.5 rounded-xl px-3 py-2.5 text-sm font-medium transition-colors hover:bg-base-200">
+                <AppIcon name="mail" :size="16" class="opacity-60" />
+                Yordam
               </RouterLink>
               <button
                 v-if="auth.isOwner"

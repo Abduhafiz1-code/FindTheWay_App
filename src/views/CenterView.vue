@@ -1,9 +1,10 @@
 <script setup>
-import { ref, computed, watch, onMounted } from 'vue'
+import { ref, computed, watch, onMounted, onUnmounted, nextTick } from 'vue'
 import { RouterLink, useRoute, useRouter } from 'vue-router'
 import { useUiStore } from '../stores/ui'
 import { useAuthStore } from '../stores/auth'
 import { useCatalogStore } from '../stores/catalog'
+import { useCenterChatStore } from '../stores/centerChat'
 import { formatPrice } from '../utils/format'
 import AppIcon from '../components/AppIcon.vue'
 import RatingStars from '../components/ui/RatingStars.vue'
@@ -13,6 +14,7 @@ import ApplyModal from '../components/ApplyModal.vue'
 const ui = useUiStore()
 const auth = useAuthStore()
 const catalog = useCatalogStore()
+const chat = useCenterChatStore()
 const route = useRoute()
 const router = useRouter()
 
@@ -22,6 +24,12 @@ const applyOpen = ref(false)
 const presetCourseId = ref('')
 const copied = ref(false)
 const beating = ref(false)
+const saveNote = ref('')
+const showAskForm = ref(false)
+const askTitle = ref('')
+const askMessage = ref('')
+const chatDraft = ref('')
+const chatBox = ref(null)
 
 const centerId = computed(() => route.params.id)
 const courses = computed(() => catalog.coursesByCenter[centerId.value] ?? [])
@@ -65,7 +73,92 @@ async function load() {
   loading.value = true
   center.value = await catalog.fetchCenter(centerId.value)
   loading.value = false
-  if (center.value) catalog.loadCourses(center.value.id)
+  if (center.value) {
+    catalog.loadCourses(center.value.id)
+    chat.init(center.value.id)
+  }
+}
+
+// ---------- Savol-javob ----------
+const STATUS_LABELS = {
+  open: 'Yangi',
+  in_progress: 'Jarayonda',
+  resolved: 'Hal qilindi',
+  closed: 'Yopilgan',
+}
+
+const isMine = (message) => message.sender_id === auth.user?.id
+
+function askLogin() {
+  router.push({ name: 'login', query: { redirect: route.fullPath } })
+}
+
+async function openAsk() {
+  if (!auth.isAuthenticated) {
+    askLogin()
+    return
+  }
+  showAskForm.value = !showAskForm.value
+}
+
+async function submitQuestion() {
+  if (!center.value) return
+  try {
+    const thread = await chat.createQuestion(center.value.id, {
+      title: askTitle.value,
+      message: askMessage.value,
+    })
+    askTitle.value = ''
+    askMessage.value = ''
+    showAskForm.value = false
+    await chat.openThread(thread)
+    await scrollChat()
+  } catch (error) {
+    chat.lastError = error?.message || String(error)
+  }
+}
+
+async function toggleThread(thread) {
+  if (chat.activeThread?.id === thread.id) {
+    chat.activeThread = null
+    chat.messages = []
+    return
+  }
+  await chat.openThread(thread)
+  await scrollChat()
+}
+
+async function submitChat() {
+  const text = chatDraft.value.trim()
+  if (!text || chat.sending || chat.activeThread?.status === 'closed') return
+  try {
+    await chat.sendMessage(text)
+    chatDraft.value = ''
+    await scrollChat()
+  } catch (error) {
+    chat.lastError = error?.message || String(error)
+  }
+}
+
+async function scrollChat() {
+  await nextTick()
+  if (chatBox.value) chatBox.value.scrollTop = chatBox.value.scrollHeight
+}
+
+watch(
+  () => [chat.messages.length, chat.activeThread?.id],
+  () => scrollChat(),
+)
+
+function shortDate(value) {
+  if (!value) return ''
+  const d = new Date(value)
+  return d.toLocaleString('uz-UZ', {
+    day: 'numeric',
+    month: 'short',
+    hour: '2-digit',
+    minute: '2-digit',
+  })
 }
 
 function openApply(courseId = '') {
@@ -86,8 +179,11 @@ async function toggleSave() {
   setTimeout(() => (beating.value = false), 450)
   try {
     await catalog.toggleFavorite(center.value.id)
-  } catch {
-    /* holat allaqachon orqaga qaytarilgan */
+  } catch (error) {
+    if (error?.message && error.message !== 'guest') {
+      saveNote.value = error.message
+      setTimeout(() => (saveNote.value = ''), 5000)
+    }
   }
 }
 
@@ -108,6 +204,7 @@ async function share() {
 
 watch(centerId, load)
 onMounted(load)
+onUnmounted(() => chat.dispose())
 </script>
 
 <template>
@@ -218,12 +315,17 @@ onMounted(load)
                   :filled="saved"
                   :class="beating ? 'ftw-heart-beat' : ''" />
                 {{ saved ? ui.t('center.unsave') : ui.t('center.save') }}
-              </button>
-
-              <button type="button" class="btn btn-ghost ftw-press rounded-xl" @click="share">
+              </button>              <button
+                type="button"
+                class="btn btn-ghost ftw-press rounded-xl"
+                @click="share">
                 <AppIcon :name="copied ? 'check' : 'share'" :size="17" />
                 {{ copied ? ui.t('center.copied') : ui.t('center.share') }}
               </button>
+
+              <p v-if="saveNote" class="w-full text-xs font-semibold text-error">{{
+                saveNote
+              }}</p>
             </div>
           </div>
         </div>
@@ -302,6 +404,191 @@ onMounted(load)
             </div>
 
             <p v-else class="mt-4 text-sm opacity-55">{{ ui.t('center.coursesEmpty') }}</p>
+          </section>
+
+          <!-- Savol-javob -->
+          <section
+            class="ftw-card ftw-rise ftw-delay-3 rounded-2xl p-6">
+            <div class="flex items-center justify-between gap-3">
+              <h2 class="flex items-center gap-2 text-base font-extrabold tracking-tight">
+                <AppIcon name="message" :size="17" class="text-primary" />
+                Savol-javob
+              </h2>
+              <button
+                v-if="auth.isAuthenticated"
+                type="button"
+                class="btn btn-ghost btn-sm rounded-lg text-primary"
+                @click="openAsk">
+                <AppIcon :name="showAskForm ? 'close' : 'plus'" :size="14" />
+                {{ showAskForm ? 'Yopish' : 'Savol berish' }}
+              </button>
+            </div>
+
+            <p v-if="chat.lastError" class="mt-3 text-xs text-error">{{
+              chat.lastError
+            }}</p>
+
+            <!-- Kirilmagan -->
+            <p
+              v-if="!auth.isAuthenticated"
+              class="mt-3 rounded-xl bg-base-200/50 p-4 text-sm leading-relaxed opacity-70">
+              Kurslar, guruhlar va narxlar haqida savol bermoqchimisiz? Tizimga
+              kiring va markazga bevosita yozing.
+            </p>
+            <button
+              v-if="!auth.isAuthenticated"
+              type="button"
+              class="btn btn-primary btn-sm mt-3 rounded-lg"
+              @click="askLogin">
+              Kirish / Ro'yxatdan o'tish
+            </button>
+
+            <template v-else>
+              <!-- Savol formasi -->
+              <form
+                v-if="showAskForm"
+                class="mt-4 space-y-3 rounded-xl border border-base-content/10 bg-base-200/40 p-4"
+                @submit.prevent="submitQuestion">
+                <input
+                  v-model="askTitle"
+                  type="text"
+                  class="input input-bordered h-11 w-full rounded-xl text-sm"
+                  placeholder="Savol mavzusi — masalan: Kechki guruh bormi?"
+                  required />
+                <textarea
+                  v-model="askMessage"
+                  rows="3"
+                  class="textarea textarea-bordered w-full rounded-xl text-sm"
+                  placeholder="Savolingizni yozing…"
+                  required />
+                <div class="flex gap-2">
+                  <button type="submit" class="btn btn-primary btn-sm rounded-lg">
+                    <AppIcon name="send" :size="14" />
+                    Yuborish
+                  </button>
+                  <button
+                    type="button"
+                    class="btn btn-ghost btn-sm rounded-lg"
+                    @click="showAskForm = false">
+                    Bekor qilish
+                  </button>
+                </div>
+              </form>
+
+              <!-- Savollar ro'yxati -->
+              <p
+                v-if="!chat.threads.length && !showAskForm"
+                class="mt-3 rounded-xl bg-base-200/50 p-4 text-sm leading-relaxed opacity-70">
+                Savol qoldiring — markaz egasi shu yerda javob yozadi.
+              </p>
+
+              <div v-else-if="chat.threads.length" class="mt-4 space-y-2">
+                <button
+                  v-for="thread in chat.threads"
+                  :key="thread.id"
+                  type="button"
+                  class="flex w-full items-center gap-3 rounded-xl border px-3.5 py-3 text-left transition-colors"
+                  :class="
+                    chat.activeThread?.id === thread.id
+                      ? 'border-primary/40 bg-primary/8'
+                      : 'border-base-content/10 hover:bg-base-200/60'
+                  "
+                  @click="toggleThread(thread)">
+                  <span class="min-w-0 flex-1">
+                    <span class="block truncate text-sm font-bold">{{
+                      thread.title
+                    }}</span>
+                    <span class="mt-0.5 block text-[11px] opacity-50">{{
+                      shortDate(thread.updated_at)
+                    }}</span>
+                  </span>
+                  <span
+                    class="badge badge-sm shrink-0"
+                    :class="
+                      thread.status === 'resolved'
+                        ? 'badge-success'
+                        : thread.status === 'closed'
+                          ? 'badge-ghost'
+                          : 'badge-primary'
+                    ">
+                    {{ STATUS_LABELS[thread.status] ?? thread.status }}
+                  </span>
+                  <AppIcon
+                    :name="
+                      chat.activeThread?.id === thread.id
+                        ? 'chevronDown'
+                        : 'chevronRight'
+                    "
+                    :size="15"
+                    class="shrink-0 opacity-40" />
+                </button>
+
+                <!-- Faol chat -->
+                <div
+                  v-if="chat.activeThread"
+                  class="overflow-hidden rounded-xl border border-base-content/10">
+                  <div
+                    ref="chatBox"
+                    class="h-72 space-y-3 overflow-y-auto bg-base-200/30 p-3">
+                    <div class="flex justify-start">
+                      <div
+                        class="max-w-[85%] rounded-2xl rounded-bl-md bg-base-100 px-3.5 py-2.5 text-sm leading-relaxed">
+                        <p class="text-[10px] font-bold opacity-55">Siz</p>
+                        <p class="mt-0.5 whitespace-pre-wrap">{{
+                          chat.activeThread.message
+                        }}</p>
+                        <p class="mt-1 text-[10px] opacity-40">{{
+                          shortDate(chat.activeThread.created_at)
+                        }}</p>
+                      </div>
+                    </div>
+                    <div
+                      v-for="message in chat.messages"
+                      :key="message.id"
+                      class="flex"
+                      :class="isMine(message) ? 'justify-end' : 'justify-start'">
+                      <div
+                        class="max-w-[85%] rounded-2xl px-3.5 py-2.5 text-sm leading-relaxed"
+                        :class="
+                          isMine(message)
+                            ? 'rounded-br-md bg-primary text-primary-content'
+                            : 'rounded-bl-md bg-base-100'
+                        ">
+                        <p class="text-[10px] font-bold opacity-60">{{
+                          message.sender_name
+                        }}</p>
+                        <p class="mt-0.5 whitespace-pre-wrap">{{
+                          message.message
+                        }}</p>
+                        <p class="mt-1 text-[10px] opacity-40">{{
+                          shortDate(message.created_at)
+                        }}</p>
+                      </div>
+                    </div>
+                  </div>
+                  <form
+                    v-if="chat.activeThread.status !== 'closed'"
+                    class="flex items-end gap-2 border-t border-base-content/10 bg-base-100 p-2.5"
+                    @submit.prevent="submitChat">
+                    <textarea
+                      v-model="chatDraft"
+                      rows="1"
+                      class="textarea textarea-bordered max-h-28 flex-1 resize-none rounded-xl text-sm"
+                      placeholder="Javob yozish…"
+                      @keydown.enter.exact.prevent="submitChat" />
+                    <button
+                      type="submit"
+                      class="btn btn-primary btn-circle shrink-0"
+                      :disabled="!chatDraft.trim() || chat.sending">
+                      <span
+                        v-if="chat.sending"
+                        class="loading loading-spinner loading-sm" />
+                      <AppIcon v-else name="send" :size="16" />
+                    </button>
+                  </form>
+                </div>
+              </div>
+            </template>
           </section>
 
           <!-- O'xshash markazlar -->

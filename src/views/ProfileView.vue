@@ -4,12 +4,14 @@ import { useRouter } from 'vue-router'
 import { useUiStore } from '../stores/ui'
 import { useAuthStore } from '../stores/auth'
 import { useCatalogStore } from '../stores/catalog'
+import { usePlanStore } from '../stores/plan'
 import { goToBiznes } from '../config'
 import AppIcon from '../components/AppIcon.vue'
 
 const ui = useUiStore()
 const auth = useAuthStore()
 const catalog = useCatalogStore()
+const plan = usePlanStore()
 const router = useRouter()
 
 const fullName = ref('')
@@ -22,6 +24,15 @@ const newPassword = ref('')
 const savingPassword = ref(false)
 const passwordSaved = ref(false)
 const passwordError = ref('')
+
+const planFile = ref(null)
+const planMessage = ref('')
+
+const planUntilText = computed(() =>
+  plan.plan?.paid_until
+    ? new Date(plan.plan.paid_until).toLocaleDateString('uz-UZ')
+    : '',
+)
 
 const stats = computed(() => [
   {
@@ -87,11 +98,33 @@ async function logout() {
   router.push({ name: 'home' })
 }
 
+function choosePlanFile(event) {
+  planFile.value = event.target.files?.[0] || null
+  planMessage.value = ''
+}
+
+async function submitPlanReceipt() {
+  if (!planFile.value) {
+    planMessage.value = 'Chek rasmini tanlang.'
+    return
+  }
+  plan.lastError = ''
+  planMessage.value = ''
+  try {
+    await plan.uploadReceipt(planFile.value)
+    planMessage.value = "Chek yuborildi. Admin tasdiqlashini kuting."
+    planFile.value = null
+  } catch (error) {
+    plan.lastError = error?.message || String(error)
+  }
+}
+
 onMounted(() => {
   fullName.value = auth.displayName || ''
   phone.value = auth.phone || ''
   catalog.loadApplications()
   catalog.loadFavorites()
+  plan.ensure()
 })
 </script>
 
@@ -125,6 +158,102 @@ onMounted(() => {
         </p>
       </div>
     </div>
+
+    <!-- Pro reja -->
+    <section
+      class="ftw-card ftw-rise ftw-delay-1 mt-6 overflow-hidden rounded-2xl"
+      :class="plan.isPro ? 'border border-primary/30' : ''">
+      <div
+        class="flex flex-wrap items-center justify-between gap-3 p-6 pb-4"
+        :class="plan.isPro ? 'bg-primary/8' : ''">
+        <div class="flex items-center gap-3">
+          <span
+            class="flex size-11 items-center justify-center rounded-xl"
+            :class="plan.isPro ? 'bg-primary text-primary-content' : 'bg-base-200'"
+          >
+            <AppIcon name="sparkles" :size="20" />
+          </span>
+          <div>
+            <h2 class="text-base font-extrabold tracking-tight">
+              O'quvchi rejasi
+              <span
+                v-if="plan.isPro"
+                class="badge badge-primary badge-sm ml-1.5 align-middle">PRO</span>
+            </h2>
+            <p class="mt-0.5 text-xs opacity-60">
+              <template v-if="plan.isPro">Pro faol — {{ planUntilText }}gacha</template>
+              <template v-else-if="plan.isPending">Chek tekshirilmoqda…</template>
+              <template v-else>30 000 so'm / oy</template>
+            </p>
+          </div>
+        </div>
+      </div>
+
+      <div class="px-6 pb-5">
+        <p v-if="planMessage" class="text-sm font-semibold text-success">{{ planMessage }}</p>
+        <p v-if="plan.lastError" class="text-sm text-error">{{ plan.lastError }}</p>
+
+        <ul class="mt-3 space-y-2 text-sm">
+          <li class="flex items-center gap-2">
+            <AppIcon
+              :name="plan.isPro ? 'checkCircle' : 'xCircle'"
+              :size="15"
+              :class="plan.isPro ? 'text-success' : 'opacity-40'" />
+            Cheksiz arizalar
+            <span v-if="!plan.isPro" class="ml-auto text-xs opacity-50">bepulda 3 ta</span>
+          </li>
+          <li class="flex items-center gap-2">
+            <AppIcon
+              :name="plan.isPro ? 'checkCircle' : 'xCircle'"
+              :size="15"
+              :class="plan.isPro ? 'text-success' : 'opacity-40'" />
+            Cheksiz saqlanganlar
+            <span v-if="!plan.isPro" class="ml-auto text-xs opacity-50">bepulda 10 ta</span>
+          </li>
+          <li class="flex items-center gap-2">
+            <AppIcon
+              :name="plan.isPro ? 'checkCircle' : 'xCircle'"
+              :size="15"
+              :class="plan.isPro ? 'text-success' : 'opacity-40'" />
+            Arizalaringizda PRO belgisi — markazlar birinchi ko'radi
+          </li>
+          <li class="flex items-center gap-2">
+            <AppIcon
+              :name="plan.isPro ? 'checkCircle' : 'xCircle'"
+              :size="15"
+              :class="plan.isPro ? 'text-success' : 'opacity-40'" />
+            Reklamasiz rejim (qachon reklama chiqsa)
+          </li>
+        </ul>
+
+        <div
+          v-if="!plan.isPro"
+          class="mt-4 flex flex-wrap items-center gap-3 rounded-xl bg-base-200/50 p-3.5">
+          <label
+            class="btn btn-primary btn-sm rounded-lg"
+            :class="plan.uploading ? 'btn-disabled' : ''">
+            {{ planFile ? 'Fayl tanlandi' : 'Chek yuklash' }}
+            <input
+              type="file"
+              accept="image/png,image/jpeg,image/webp"
+              class="hidden"
+              :disabled="plan.uploading"
+              @change="choosePlanFile" />
+          </label>
+          <button
+            type="button"
+            class="btn btn-primary btn-sm rounded-lg"
+            :disabled="!planFile || plan.uploading"
+            @click="submitPlanReceipt">
+            <span v-if="plan.uploading" class="loading loading-spinner loading-sm" />
+            Yuborish
+          </button>
+          <p class="text-xs opacity-55">
+            To'lov: 30 000 so'm — Click/Payme/Humo chek rasmini yuboring.
+          </p>
+        </div>
+      </div>
+    </section>
 
     <!-- Hisob ma'lumotlari -->
     <section class="ftw-card ftw-rise ftw-delay-2 mt-6 rounded-2xl p-6">
